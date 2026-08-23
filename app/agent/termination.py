@@ -1,0 +1,10 @@
+"""Named stop reasons used in run records and events."""
+
+NATURAL = "natural"
+MODEL_ERROR = "model_error"
+SAFETY_VIOLATION = "safety_violation"
+LOOP_DETECTED = "loop_detected"
+MAX_ITERATIONS = "max_iterations"
+MAX_TOOL_CALLS = "max_tool_calls"
+RUNTIME_TIMEOUT = "runtime_timeout"
+CANCELLED = "cancelled"

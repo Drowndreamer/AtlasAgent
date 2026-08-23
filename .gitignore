@@ -1,0 +1,10 @@
+.env
+__pycache__/
+*.py[cod]
+.pytest-tmp/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+data/*.db
+data/*.db-shm
+data/*.db-wal
