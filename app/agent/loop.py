@@ -358,7 +358,15 @@ class AgentLoop:
             error_message=error_message,
             finished_at=utc_now(),
         )
-        await self._emit(run_id, "assistant_delta", {"content": decision.answer}, on_event)
+        # Emit small answer chunks with a short yield between them. Without the
+        # pause, the async task can append every event before the SSE producer
+        # gets a chance to observe the first one, which looks like one large
+        # response in browsers even though the payload contains many deltas.
+        chunks = self._answer_chunks(decision.answer)
+        for index, chunk in enumerate(chunks):
+            await self._emit(run_id, "assistant_delta", {"content": chunk}, on_event)
+            if index < len(chunks) - 1:
+                await asyncio.sleep(0.035)
         await self._emit(
             run_id,
             "run_completed",
@@ -371,6 +379,15 @@ class AgentLoop:
             on_event,
         )
         return state
+
+    @staticmethod
+    def _answer_chunks(answer: str, target_size: int = 18) -> list[str]:
+        """Split a final answer into bounded unicode-safe SSE deltas."""
+
+        if len(answer) <= 1:
+            return [answer]
+        size = max(1, min(target_size, max(1, len(answer) // 3)))
+        return [answer[index : index + size] for index in range(0, len(answer), size)]
 
     async def _emit(
         self,

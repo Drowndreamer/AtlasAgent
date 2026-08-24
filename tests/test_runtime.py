@@ -29,6 +29,9 @@ async def test_react_run_persists_trace_and_messages(client):
     assert event_types[0] == "run_started"
     assert "tool_started" in event_types
     assert event_types[-1] == "run_completed"
+    delta_events = [item for item in events if item["event_type"] == "assistant_delta"]
+    assert len(delta_events) >= 2
+    assert delta_events[1]["created_at"] > delta_events[0]["created_at"]
     messages = (await client.get(f"/api/sessions/{session_id}/messages")).json()
     assert any(item["role"] == "assistant" and "14" in item["content"] for item in messages)
 

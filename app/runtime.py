@@ -104,6 +104,15 @@ class RuntimeService:
                 await self.repository.update_run(
                     run_id, status="failed", error_message=str(exc), finished_at=__import__("datetime").datetime.now(__import__("datetime").UTC).isoformat()
                 )
+                # Keep SSE consumers from hanging or ending without a terminal
+                # event when an unexpected exception escapes the loop.
+                events = await self.repository.list_events(run_id)
+                if not events or events[-1]["event_type"] != "run_completed":
+                    await self.repository.append_event(
+                        run_id,
+                        "run_completed",
+                        {"status": "failed", "stop_reason": "error", "error_message": str(exc)},
+                    )
         finally:
             self.tasks.pop(run_id, None)
             self.cancel_events.pop(run_id, None)
@@ -131,19 +140,29 @@ class RuntimeService:
     async def stream_events(self, run_id: str, after: int = 0) -> AsyncIterator[dict[str, Any]]:
         await self.initialize()
         cursor = after
+        terminal_waits = 0
         while True:
             events = await self.repository.list_events(run_id, cursor)
             for event in events:
                 cursor = event["sequence"]
                 yield event
+            if events:
+                terminal_waits = 0
             run = await self.repository.get_run(run_id)
             if run is None:
                 return
             if run["status"] != "running" and not events:
-                return
+                # _complete updates the run row before appending the final
+                # deltas. Wait until the terminal event is observable so an
+                # SSE client never loses the final answer boundary.
+                completed = await self.repository.list_events(run_id, cursor)
+                if any(item["event_type"] == "run_completed" for item in completed):
+                    return
+                terminal_waits += 1
+                if terminal_waits >= 100:
+                    return
             await asyncio.sleep(0.05)
 
     async def sse_body(self, run_id: str, after: int = 0) -> AsyncIterator[str]:
         async for event in self.stream_events(run_id, after):
             yield f"id: {event['sequence']}\nevent: {event['event_type']}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
-
